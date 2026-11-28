@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router'
+import { Routes, Route, useParams } from 'react-router'
 import Layout from './components/Layout.jsx'
 import RequireLogin from './components/RequireLogin.jsx'
 import HomePage from './pages/HomePage.jsx'
@@ -8,6 +8,12 @@ import PresenterPinsPage from './pages/PresenterPinsPage.jsx'
 import JoinPage from './pages/JoinPage.jsx'
 import ResultPage from './pages/ResultPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
+
+function RoomPage({ page }) {
+  const { code } = useParams()
+  return page === 'table' ? <PresenterPinsPage key={code} /> :
+    <PresenterRoomPage key={code} presentation={page === 'display'} />
+}
 
 // The app's "map": which URL shows which page.
 export default function App() {
@@ -24,9 +30,10 @@ export default function App() {
             /present creates a room, /present/XK4P is its big screen. */}
         <Route element={<RequireLogin />}>
           <Route path="present" element={<PresenterStartPage />} />
-          <Route path="present/:code" element={<PresenterRoomPage />} />
+          <Route path="present/:code" element={<RoomPage />} />
+          <Route path="present/:code/display" element={<RoomPage page="display" />} />
           {/* The host's private list of names and PINs (never on the projector) */}
-          <Route path="present/:code/pins" element={<PresenterPinsPage />} />
+          <Route path="present/:code/pins" element={<RoomPage page="table" />} />
         </Route>
 
         {/* Join page (Step 9). ":code?" is an OPTIONAL URL parameter, so both

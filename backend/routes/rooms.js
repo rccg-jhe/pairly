@@ -10,13 +10,18 @@ import {
   cleanText,
 } from '../utils/generate.js';
 import { requireLogin, requirePresenter } from '../middleware/auth.js';
+import { roomScope } from '../services/roomAccess.js';
+import { normaliseFields, joinFields, validateAnswers } from '../services/roomFields.js';
 import { createDraw } from '../services/draw.js';
+import { participantRows, participantCsv, participantWorkbook } from '../services/participantExport.js';
 import { removeParticipant } from '../services/participants.js';
 import {
   emitParticipantJoined,
   emitRoomDrawn,
   emitRoomShuffling,
   emitRoomDeleted,
+  emitLeaveLock,
+  emitFieldsChanged,
 } from '../realtime/socket.js';
 
 // A Router is a mini-app holding a group of related routes.
@@ -33,7 +38,7 @@ const MAX_PARTICIPANTS = 500;
 // Lets the presenter reopen a room from ANY device after logging in.
 // ─────────────────────────────────────────────────────────────
 router.get('/', requireLogin, async (req, res) => {
-  const rooms = await Room.find().sort({ createdAt: -1 }).limit(50);
+  const rooms = await Room.find(roomScope(req.presenterSession)).sort({ createdAt: -1 }).limit(50);
 
   // How many people are in each room, counted by the database in ONE query
   // (an "aggregation": group the participants by room, count each group),
@@ -49,6 +54,8 @@ router.get('/', requireLogin, async (req, res) => {
       code: r.code,
       description: r.description,
       status: r.status,
+      leaveLocked: r.leaveLocked,
+      ...(req.presenterSession.provider === 'local' ? { ownerLabel: r.ownerLabel || 'Master admin' } : {}),
       participantCount: countByRoom.get(r._id.toString()) ?? 0,
       createdAt: r.createdAt,
     })),
@@ -71,10 +78,14 @@ router.post('/', requireLogin, async (req, res) => {
 
   // A random code might already be in use. Rare, but possible. We let the
   // database's unique index catch it, then try again with a new code.
+  const fields = normaliseFields(req.body?.fields ?? []);
   for (let attempt = 1; attempt <= 10; attempt++) {
     try {
       const room = await Room.create({
         code: generateRoomCode(),
+        ownerKey: req.presenterSession.hostKey,
+        ownerLabel: req.presenterSession.username,
+        fields,
         description,
       });
 
@@ -96,66 +107,64 @@ router.post('/', requireLogin, async (req, res) => {
 // POST /api/rooms/:code/join  →  participant joins with their name
 // Body: { "name": "Ada" }
 // ─────────────────────────────────────────────────────────────
+router.get('/:code/join', async (req, res) => {
+  const room = await Room.findOne({ code: req.params.code.toUpperCase() }).select('fields fieldsRevision');
+  if (!room) return res.status(404).json({ error: 'Room not found. Check the code and try again.' });
+  res.set('Cache-Control', 'no-store').json({ fields: joinFields(room.fields), revision: room.fieldsRevision });
+});
+
+router.put('/:code/fields', requirePresenter, async (req, res) => {
+  const revision = req.body?.revision;
+  if (!Number.isSafeInteger(revision) || revision < 0) return res.status(400).json({ error: 'Refresh the room and try again.' });
+  const fields = normaliseFields(req.body?.fields, req.room.fields);
+  const version = revision === 0 ? { $in: [0, null] } : revision;
+  const result = await Room.updateOne({ _id: req.room._id, fieldsRevision: version },
+    { $set: { fields }, $inc: { fieldsRevision: 1 } });
+  if (!result.matchedCount) return res.status(409).json({ error: 'Questions changed in another window. Reopen the question editor.' });
+  emitFieldsChanged(req.room._id);
+  res.json({ fields, revision: revision + 1 });
+});
+
+router.put('/:code/leave-lock', requirePresenter, async (req, res) => {
+  const locked = req.body?.locked;
+  if (typeof locked !== 'boolean') return res.status(400).json({ error: 'Choose lock or unlock.' });
+  const result = await Room.updateOne({ _id: req.room._id, status: 'drawn' }, { $set: { leaveLocked: locked } });
+  if (!result.matchedCount) return res.status(409).json({ error: 'Shuffle the room before locking it.' });
+  emitLeaveLock(req.room._id, locked);
+  res.json({ locked });
+});
+
 router.post('/:code/join', async (req, res) => {
-  // 1. Validate input. Never trust what the client sends.
-  //    req.body can be undefined if no JSON was sent, hence the ?.
   const name = cleanText(req.body?.name);
-  if (name.length < 1 || name.length > 40) {
-    // 400 = "Bad Request": the client sent something invalid
-    return res.status(400).json({ error: 'Please enter a name (1–40 characters).' });
-  }
-
-  // 2. Find the room. :code in the path is available as req.params.code.
-  const room = await Room.findOne({ code: req.params.code.toUpperCase() });
-  if (!room) {
-    // 404 = "Not Found"
-    return res.status(404).json({ error: 'Room not found. Check the code and try again.' });
-  }
-
-  // Room size limit. (Two people joining at the very same moment could take it
-  // to 501. That's fine: the limit is about keeping things fast, not exact.)
-  if ((await Participant.countDocuments({ room: room._id })) >= MAX_PARTICIPANTS) {
-    return res.status(409).json({ error: `This room is full (${MAX_PARTICIPANTS} people).` });
-  }
-
-  // 3. Create the participant with a random PIN. Same retry idea as above:
-  //    if the PIN is taken in this room, the unique index rejects it and we retry.
-  for (let attempt = 1; attempt <= 20; attempt++) {
+  if (!name || name.length > 40) return res.status(400).json({ error: 'Please enter a name (1–40 characters).' });
+  const code = req.params.code.toUpperCase();
+  for (let attempt = 0; attempt < 20; attempt++) {
     try {
-      const participant = await Participant.create({
-        room: room._id,
-        name,
-        pin: generatePin(),
-        token: generateToken(), // the participant's secret "ticket" for Step 5
+      const { participant, room } = await mongoose.connection.transaction(async (session) => {
+        // Serialise registration against question edits, room deletion, and the capacity check.
+        const room = await Room.findOneAndUpdate({ code }, { $inc: { membershipVersion: 1 } },
+          { session, returnDocument: 'after' });
+        if (!room) throw Object.assign(new Error('Room not found. Check the code and try again.'), { status: 404 });
+        if (req.body?.revision !== undefined && req.body.revision !== room.fieldsRevision) {
+          throw Object.assign(new Error('The host updated the questions. Review your answers and try again.'), { status: 409, roomFieldsChanged: true });
+        }
+        const answers = validateAnswers(req.body?.answers ?? {}, room.fields);
+        const count = await Participant.countDocuments({ room: room._id }).session(session);
+        if (count >= MAX_PARTICIPANTS) throw Object.assign(new Error(`This room is full (${MAX_PARTICIPANTS} people).`), { status: 409 });
+        const participant = new Participant({ room: room._id, name, answers, pin: generatePin(), token: generateToken() });
+        await participant.save({ session });
+        return { participant, room };
       });
-
-      // Real-time: make the name pop up on the presenter's screen right now.
       emitParticipantJoined(room._id, participant);
-
-      return res.status(201).json({
-        participantId: participant._id,
-        roomCode: room.code,
-        roomDescription: room.description,
-        name: participant.name,
-        pin: participant.pin,     // their OWN pin, so others can find them
-        token: participant.token, // sent once; the phone stores it
-      });
+      return res.status(201).json({ participantId: participant._id, roomCode: room.code,
+        roomDescription: room.description, name, pin: participant.pin, token: participant.token });
     } catch (err) {
+      if (err.roomFieldsChanged) return res.status(409).json({ code: 'FIELDS_CHANGED', error: err.message });
       if (!isDuplicateKeyError(err)) throw err;
-      // Two different unique rules can be broken here. err.keyPattern says which.
-      if (err.keyPattern?.nameKey) {
-        // Same name already in this room → ask for something to tell them apart.
-        return res.status(409).json({
-          error: `Someone called "${name}" has already joined. Add an initial, e.g. "${name} B".`,
-        });
-      }
-      // Otherwise it was the PIN: loop round and try another one.
+      if (err.keyPattern?.nameKey) return res.status(409).json({ error: `Someone called "${name}" has already joined. Add an initial.` });
     }
   }
-
-  // 20 collisions in a row means the room is (nearly) out of PINs.
-  // 409 = "Conflict"
-  return res.status(409).json({ error: 'This room is full.' });
+  return res.status(409).json({ error: 'Please try joining again.' });
 });
 
 // ─────────────────────────────────────────────────────────────
@@ -172,6 +181,9 @@ router.get('/:code/presenter', requirePresenter, async (req, res) => {
     description: room.description,
     status: room.status,
     drawnAt: room.drawnAt,
+    leaveLocked: room.leaveLocked,
+    fieldsRevision: room.fieldsRevision,
+    fields: room.fields,
     participantCount: participants.length,
     // We build each object BY HAND, picking only the fields the screen needs.
     // No PINs, no tokens, no assignedTo. Even the presenter must not see who
@@ -197,18 +209,22 @@ router.get('/:code/presenter', requirePresenter, async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 router.get('/:code/pins', requirePresenter, async (req, res) => {
   const room = req.room;
-  const participants = await Participant.find({ room: room._id }).sort({ createdAt: 1 });
+  const { format, includePins } = req.query;
+  res.set('Cache-Control', 'no-store');
+  if (format !== undefined && !['csv', 'xlsx'].includes(format)) {
+    return res.status(400).json({ error: 'Choose Excel or CSV for the participant export.' });
+  }
+  const participants = await Participant.find({ room: room._id }).select('+answers').sort({ createdAt: 1 });
 
   // Look up each person's own PIN by id, to turn assignedTo into the gift PIN
   // without another database query per person.
   const pinById = new Map(participants.map((p) => [p._id.toString(), p.pin]));
 
-  // Secrets: tell browsers and proxies not to keep a copy.
-  res.set('Cache-Control', 'no-store');
-  res.json({
+  const table = {
     code: room.code,
     description: room.description,
     status: room.status,
+    fields: room.fields,
     participants: participants.map((p) => {
       const giftPin = p.assignedTo ? pinById.get(p.assignedTo.toString()) ?? null : null;
       return {
@@ -216,10 +232,16 @@ router.get('/:code/pins', requirePresenter, async (req, res) => {
         name: p.name,
         pin: p.pin, // their own PIN (others look for this)
         assigned: giftPin !== null,
+        ...(room.fields.length ? { answers: Object.fromEntries(p.answers ?? []) } : {}),
         giftPin, // the PIN they write on their gift, or null
       };
     }),
-  });
+  };
+
+  if (format === undefined) return res.json(table);
+  const rows = participantRows(table, includePins === 'true');
+  const content = format === 'csv' ? participantCsv(rows) : await participantWorkbook(rows);
+  return res.attachment(`pairly-${room.code}-participants.${format}`).send(content);
 });
 
 // ─────────────────────────────────────────────────────────────
@@ -381,8 +403,10 @@ router.delete('/:code', requirePresenter, async (req, res) => {
   // Participants first, then the room. If the server crashed in between, we'd
   // be left with an empty room (harmless, the presenter can delete it again),
   // never with participants pointing at a room that no longer exists.
-  const { deletedCount } = await Participant.deleteMany({ room: room._id });
-  await Room.deleteOne({ _id: room._id });
+  const { deletedCount } = await mongoose.connection.transaction(async (session) => {
+    await Room.deleteOne({ _id: room._id }, { session });
+    return Participant.deleteMany({ room: room._id }, { session });
+  });
 
   // Tell every connected phone and presenter screen, then disconnect them.
   emitRoomDeleted(room._id);

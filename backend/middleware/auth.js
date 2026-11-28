@@ -2,6 +2,7 @@
 // A route lists these BEFORE its handler, e.g.:
 //   router.post('/:code/draw', requirePresenter, handler)
 // If the check fails, the middleware responds with an error and the handler never runs.
+import { roomScope } from '../services/roomAccess.js';
 import { Room } from '../models/Room.js';
 import { Participant } from '../models/Participant.js';
 import { findSession, SESSION_COOKIE } from '../services/presenterAuth.js';
@@ -47,7 +48,7 @@ export async function requirePresenter(req, res, next) {
     return loginRequired(res);
   }
 
-  const room = await Room.findOne({ code: req.params.code.toUpperCase() });
+  const room = await Room.findOne({ code: req.params.code.toUpperCase(), ...roomScope(session) });
   if (!room) {
     return res.status(404).json({ error: 'Room not found.' });
   }

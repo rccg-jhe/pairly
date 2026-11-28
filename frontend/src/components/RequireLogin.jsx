@@ -10,8 +10,8 @@ import LoginPage from '../pages/LoginPage.jsx'
 // every presenter API call and live connection checks the session cookie,
 // so hiding the page here is not what keeps the data safe.
 export default function RequireLogin() {
-  const { status } = useAuth()
+  const { status, workspace } = useAuth()
   if (status === 'checking') return <p className="center-page muted">Checking login…</p>
   if (status !== 'in') return <LoginPage />
-  return <Outlet />
+  return <Outlet key={workspace} />
 }

@@ -19,6 +19,8 @@ router.get('/me', requireParticipant, async (req, res) => {
   const me = req.participant; // loaded and checked by requireParticipant
   const room = await Room.findById(me.room);
 
+  if (!room) return res.status(401).json({ error: 'This room has closed.' });
+
   // Look up ONLY the PIN of the person assigned to me.
   // .select('pin') means the name never even leaves the database.
   let assignedPin = null;
@@ -32,6 +34,7 @@ router.get('/me', requireParticipant, async (req, res) => {
     pin: me.pin,             // my own PIN (others use it to find me)
     roomCode: room.code,
     roomDescription: room.description, // e.g. "Youth Group Christmas", so they know it's the right room
+    leaveLocked: room.leaveLocked,
     roomStatus: room.status, // "open" or "drawn"
     assigned: assignedPin !== null,
     assignedPin,             // e.g. "4821", or null → "You have not been assigned yet"
@@ -46,7 +49,7 @@ router.get('/me', requireParticipant, async (req, res) => {
 // isn't there any more. Their token stops working straight away.
 // ─────────────────────────────────────────────────────────────
 router.delete('/me', requireParticipant, async (req, res) => {
-  const { unassigned } = await removeParticipant(req.participant);
+  const { unassigned } = await removeParticipant(req.participant, { self: true });
   res.json({ left: true, unassigned });
 });
 

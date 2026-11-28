@@ -1,6 +1,7 @@
 // Import Express: the library that turns Node.js into a web server.
 import express from 'express';
 import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { initSocket } from './realtime/socket.js';
 import mongoose from 'mongoose';
 import { connectDB } from './config/db.js';
@@ -31,11 +32,6 @@ app.use(express.json({ limit: '10kb' }));
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 app.set('trust proxy', (address, hop) => hop === 0 && LOOPBACK.has(address));
 
-// Route 1: plain "hello world" so we can see the server is alive in a browser.
-app.get('/', (req, res) => {
-  res.send('Hello from Pairly!');
-});
-
 // Route 2: health check. Now it also reports whether the database is connected.
 // mongoose.connection.readyState: 0 = disconnected, 1 = connected,
 // 2 = connecting, 3 = disconnecting.
@@ -53,6 +49,12 @@ app.use('/api/participants', participantsRouter);
 // Returning JSON (not HTML) keeps things consistent for the React app.
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'Not found' });
+});
+
+const frontendDir = fileURLToPath(new URL('./public/', import.meta.url));
+app.use(express.static(frontendDir));
+app.get('/{*path}', (_req, res) => {
+  res.sendFile('index.html', { root: frontendDir });
 });
 
 // Error-handling middleware. Express knows it's an error handler because it
@@ -73,6 +75,8 @@ app.use((err, req, res, next) => {
 // If we started the server first, early requests could hit a database that isn't ready.
 try {
   await connectDB();
+  // All requests rely on the unique and expiry indexes, including the first sign-in.
+  await Promise.all(mongoose.modelNames().map((name) => mongoose.model(name).init()));
 
   // Express alone would create its own hidden HTTP server inside app.listen().
   // Socket.io needs to attach to that same server, so we create it ourselves:

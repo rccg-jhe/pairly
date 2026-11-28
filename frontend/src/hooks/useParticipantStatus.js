@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
 import { apiFetch } from '../api.js'
 import { buildStormLayout } from '../stormLayout.js'
@@ -28,16 +28,21 @@ export function useParticipantStatus(token) {
   // Ask the server "what's my status?". Our token is the ONLY thing that says
   // who we are, so the answer can only ever be about us.
   // Returns the data too, so callers can react to it straight away.
+  const requestSequence = useRef(0)
   const refresh = useCallback(async () => {
+    const id = ++requestSequence.current
     try {
       const data = await apiFetch('/participants/me', { token })
+      if (id !== requestSequence.current) return data
       setMe(data)
       setError(null)
       return data
     } catch (err) {
       // 401 from the server ends with "Please join the room again." etc.
       // Either way, show the message; the page decides what to offer.
+      if (id !== requestSequence.current) return null
       setError(err.message)
+      if (err.status === 401) setInvalid(true)
       return null
     }
   }, [token])
@@ -49,6 +54,8 @@ export function useParticipantStatus(token) {
     let giveUpTimer = null
     let doneTimer = null
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- state updates after the HTTP request settles
+    refresh()
     const socket = io({ auth: { role: 'participant', token } })
 
     // First connect AND every reconnect: fetch fresh status, in case the
@@ -58,6 +65,7 @@ export function useParticipantStatus(token) {
       refresh()
     })
 
+    socket.on('room:leave-lock', refresh)
     socket.on('disconnect', () => setConnected(false))
 
     socket.on('connect_error', (err) => {

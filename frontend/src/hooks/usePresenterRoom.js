@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { buildStormLayout } from '../stormLayout.js'
 import { io } from 'socket.io-client'
 import { apiFetch, notifyLoginRequired } from '../api.js'
 
@@ -31,20 +32,26 @@ function withoutParticipant(room, id) {
 // It keeps the presenter's view of a room up to date, live.
 // Returns { room, error, connected, refresh, forget }.
 // Access is checked by the server using the presenter's login cookie.
-export function usePresenterRoom(code) {
+export function usePresenterRoom(code, presentation = false) {
+  const [remoteStorm, setRemoteStorm] = useState(null)
   const [room, setRoom] = useState(null) // the data from GET /presenter
   const [error, setError] = useState(null) // a message to show, if any
   const [connected, setConnected] = useState(false) // is the live link up?
 
   // useCallback keeps the SAME function between renders (unless code
   // changes), so it's safe to use inside the effect below.
+  const requestSequence = useRef(0)
   const refresh = useCallback(async () => {
+    const id = ++requestSequence.current
     try {
       const requestedAt = Date.now()
       const snapshot = await apiFetch(`/rooms/${code}/presenter`)
+      if (id !== requestSequence.current) return
       setRoom((prev) => mergeSnapshot(snapshot, prev, requestedAt))
       setError(null)
     } catch (err) {
+      if (id !== requestSequence.current) return
+      if (err.status === 401 || err.status === 404) setRoom(null)
       setError(err.message)
     }
   }, [code])
@@ -53,6 +60,9 @@ export function usePresenterRoom(code) {
     // Open the live connection. io() with no URL = "same address as this page",
     // which goes through Vite's proxy to the backend. The browser sends the
     // login cookie with it, which is how the server knows we're the presenter.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- state updates after the HTTP request settles
+    refresh()
+    let stormTimer
     const socket = io({
       auth: { role: 'presenter', roomCode: code },
     })
@@ -92,7 +102,21 @@ export function usePresenterRoom(code) {
     })
 
     // Shuffle finished → reload to get everyone's new "Assigned" status.
-    socket.on('room:drawn', refresh)
+    socket.on('room:leave-lock', refresh)
+    socket.on('room:fields', refresh)
+    if (presentation) socket.on('room:shuffling', ({ names, durationMs }) => {
+      clearTimeout(stormTimer)
+      setRemoteStorm({ phase: 'storm', names: buildStormLayout(names.map((name, id) => ({ name, id }))) })
+      stormTimer = setTimeout(() => setRemoteStorm(null), durationMs + 12000)
+    })
+    socket.on('room:drawn', () => {
+      refresh()
+      if (presentation) {
+        clearTimeout(stormTimer)
+        setRemoteStorm((s) => s ? { ...s, phase: 'done', doneText: 'Check your phone for your match' } : null)
+        stormTimer = setTimeout(() => setRemoteStorm(null), 1400)
+      }
+    })
 
     // Someone left on their phone, or was removed → take their name off.
     socket.on('participant:left', ({ id }) => {
@@ -102,19 +126,21 @@ export function usePresenterRoom(code) {
     // The room was deleted (perhaps from another tab or device).
     // The server hangs up on us straight after, so there's nothing to reload.
     socket.on('room:deleted', () => {
+      ++requestSequence.current
       setRoom(null)
       setError('This room has been deleted.')
     })
 
     // Cleanup: when the page closes (or the code changes), hang up.
     return () => {
+      clearTimeout(stormTimer)
       socket.disconnect()
     }
-  }, [code, refresh])
+  }, [code, refresh, presentation])
 
   // Lets the page take someone off the list straight away (e.g. right after
   // the presenter removes them), without waiting for the live event.
   const forget = useCallback((id) => setRoom((prev) => withoutParticipant(prev, id)), [])
 
-  return { room, error, connected, refresh, forget }
+  return { room, error, connected, refresh, forget, remoteStorm }
 }

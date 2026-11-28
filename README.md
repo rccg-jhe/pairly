@@ -1,5 +1,7 @@
 # Pairly
 
+**Version 2.0.2** offers **Male** and **Female** when a host enables the Gender question. The host can make an answer optional or required. Participant answers appear in the private table and its Excel and CSV exports. See [Azure upgrade and Entra setup](AZURE-UPGRADE.md) for deployment and host instructions.
+
 A live room app for secret pairings, like Secret Santa with a big screen.
 
 1. The **presenter** logs in, creates a room with a short description and shows the room code on a big screen.
@@ -15,7 +17,7 @@ Stack: React (Vite) · Node.js + Express · MongoDB (Mongoose) · Socket.io
 ## Getting started
 
 ### 1. Requirements
-- **Node.js 22 or newer** (the backend reads `.env` with Node's built-in `--env-file` flag)
+- **Node.js 24 LTS** (the backend reads `.env` with Node's built-in `--env-file` flag)
 - **MongoDB Atlas** (the free tier is fine): [mongodb.com/atlas](https://www.mongodb.com/atlas). Pairly saves each shuffle in a **transaction** (all matches or none), and MongoDB only allows transactions on a replica set, which every Atlas cluster is. A plain local `mongod` is refused at start-up with a clear message.
 
 ### 2. Backend
@@ -41,7 +43,7 @@ Pairly server listening on http://localhost:3000
 ```
 
 ### 2b. The presenter login
-There is **no sign-up page**: the one presenter account is set on the server.
+The local master administrator is configured on the server. Additional hosts register on first sign-in through the configured Microsoft Entra tenant.
 ```bash
 cd backend
 npm run set-password      # asks for a username and a password (hidden), saves them to .env
@@ -99,6 +101,7 @@ It runs about 45 checks against the server: the presenter login, creating and jo
 | `/` | everyone | Home: host or join |
 | `/present` | presenter 🔒 | Describe and create a room, or reopen one of your rooms |
 | `/present/:code` | presenter 🔒 | The big screen: QR code, join link, room code, description, a live word cloud of names with Shuffle / Re-shuffle in the middle (click a name to remove that person), delete room |
+| `/present/:code/display` | presenter 🔒 | Projector view with QR code, live names and shuffle |
 | `/present/:code/pins` | presenter 🔒 | **Private** help desk: every name, their own PIN, the PIN for their gift, and Assigned / Not assigned. PINs hidden until clicked; searchable. Opens in a new tab from the big screen; never project it |
 | `/join` or `/join/:code` | participant | Enter the code (pre-filled from a link) and a name |
 | `/result` | participant | Your PIN, then the PIN you need to find (tap to reveal) |
@@ -119,7 +122,7 @@ It runs about 45 checks against the server: the presenter login, creating and jo
 | `POST /api/rooms` | 🔑 | Create a room. Body `{ description }` (1–120 characters). Returns its `code` |
 | `POST /api/rooms/:code/join` | none | Join. Body `{ name }` (1–40 characters, unique in the room ignoring case). Returns your `pin` and `token` |
 | `GET /api/rooms/:code/presenter` | 🔑 | Names with Assigned / Not assigned. No PINs, no pairs |
-| `GET /api/rooms/:code/pins` | 🔑 | For the private PIN list: each person's `name`, `pin`, `assigned` and `giftPin`. No tokens, no receiver names. Sent with `Cache-Control: no-store` |
+| `GET /api/rooms/:code/pins` | 🔑 | For the private PIN list: each person's `name`, `pin`, `assigned` and `giftPin`. No tokens, no receiver names. Add `?format=xlsx` or `?format=csv` to download names, question answers and status for every participant. Add `&includePins=true` for the two PIN columns. Sent with `Cache-Control: no-store` |
 | `POST /api/rooms/:code/shuffle-start` | 🔑 | Starts the name storm on every phone. Assigns nobody. Body `{ durationMs?, redraw? }` |
 | `POST /api/rooms/:code/draw` | 🔑 | The real shuffle. Body `{ redraw: true }` to shuffle an already-shuffled room again |
 | `DELETE /api/rooms/:code/participants/:id` | 🔑 | Remove one person |
@@ -144,7 +147,7 @@ Connections authenticate when they connect: `auth: { role: 'presenter', roomCode
 `backend/services/draw.js` shuffles everyone (Fisher–Yates with `crypto.randomInt`) and joins the line into **one circle**: each person finds the next. That guarantees no self-matches and no one picked twice, and it never needs a retry. `npm test` checks the rules over thousands of runs, plus statistical tests that the result is fair.
 
 ### Security model
-- **Presenter login, no sign-up:** one account, set on the server with `npm run set-password`. Only a scrypt **hash** of the password is stored. Logging in creates a session that lasts 12 hours; the database stores only a hash of its token.
+- **Master admin login:** the local account is set on the server with `npm run set-password`. Only a scrypt **hash** of the password is stored. Logging in creates a session that lasts 12 hours; the database stores only a hash of its token.
 - **The session cookie** is `httpOnly` (page JavaScript can't read it, so injected scripts can't steal it), `SameSite=Strict` (other websites can't make requests with it), and `Secure` in production (HTTPS only).
 - **Guessing is slowed down:** 10 wrong passwords from one device lock it out for 15 minutes. The error never says whether the username or the password was wrong.
 - **The page guard is only for comfort.** Hiding the presenter pages in React isn't what protects them: every presenter API call and live connection is checked on the server.
@@ -185,7 +188,7 @@ frontend/src/
 ---
 
 ## Known limitations / before going to production
-- **One presenter account.** Everyone who knows the password sees every room. Separate accounts would need a users collection.
+- **Host access.** The master administrator can manage all rooms. Each Entra host can manage the rooms in their own workspace. The private table contains participant answers and PINs.
 - **Log out on shared computers.** A session lasts 12 hours on the device that logged in.
 - **The login attempt counter lives in memory**, so restarting the server resets it.
 - **No rate limiting yet.** Only the login is limited. Add limits to the other routes (e.g. `express-rate-limit`) before putting Pairly on the public internet. Be careful: at an event, every phone on the venue Wi-Fi may share **one** IP address, so per-IP limits on joining must be generous.

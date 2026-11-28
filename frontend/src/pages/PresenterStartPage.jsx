@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { apiFetch } from '../api.js'
 
+import { FieldEditor } from '../components/RoomFields.jsx'
+import { useAuth } from '../auth/AuthContext.js'
+
 const MAX_DESCRIPTION = 120 // same limit as the server
 
 // /present → describe the room and create it, or reopen one of your rooms.
@@ -9,6 +12,8 @@ export default function PresenterStartPage() {
   const navigate = useNavigate() // lets us change page from code
   // Set by the room page after a delete: navigate('/present', { state: { deletedCode } })
   const deletedCode = useLocation().state?.deletedCode
+  const { role } = useAuth()
+  const [fields, setFields] = useState([])
   const [description, setDescription] = useState('')
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState(null)
@@ -46,7 +51,7 @@ export default function PresenterStartPage() {
     try {
       const room = await apiFetch('/rooms', {
         method: 'POST',
-        body: { description: cleanDescription },
+        body: { description: cleanDescription, fields },
       })
       navigate(`/present/${room.code}`)
     } catch (err) {
@@ -88,6 +93,8 @@ export default function PresenterStartPage() {
           </span>
         </label>
 
+        <FieldEditor fields={fields} onChange={setFields} />
+
         {/* role="alert" makes screen readers announce the error */}
         {error && <p className="error" role="alert">{error}</p>}
 
@@ -99,7 +106,7 @@ export default function PresenterStartPage() {
       {roomsError && <p className="error" role="alert">{roomsError}</p>}
       {rooms?.length > 0 && (
         <section className="room-list-section" aria-labelledby="your-rooms">
-          <h2 id="your-rooms">Your rooms</h2>
+          <h2 id="your-rooms">{role === 'admin' ? 'All rooms' : 'Your rooms'}</h2>
           <ul className="room-list">
             {rooms.map((r) => (
               <li key={r.code}>
@@ -107,6 +114,7 @@ export default function PresenterStartPage() {
                   <span className="room-link-code">{r.code}</span>
                   <span className="room-link-text">
                     <span className="room-link-desc">{r.description || 'No description'}</span>
+                    {r.ownerLabel && <span className="muted">Host · {r.ownerLabel}</span>}
                     <span className="muted">
                       {r.participantCount} {r.participantCount === 1 ? 'person' : 'people'} ·{' '}
                       {r.status === 'drawn' ? 'Shuffled' : 'Open'}

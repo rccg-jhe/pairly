@@ -1,3 +1,5 @@
+import { downloadBlob } from './download.js'
+
 // Draws a "keep this safe" picture of a participant's PINs, as a PNG.
 //
 // Why draw it ourselves instead of "screenshotting" the page? A web page
@@ -331,14 +333,7 @@ export async function savePinImage(blob, fileName) {
     }
   }
 
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  // Give the browser a moment to start the download before freeing the memory
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  downloadBlob(blob, fileName)
   return 'downloaded'
 }
+

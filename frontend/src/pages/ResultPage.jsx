@@ -217,12 +217,12 @@ export default function ResultPage() {
         {connected ? 'Live' : 'Reconnecting…'}
       </p>
 
-      <button className="btn btn-ghost leave" onClick={() => setConfirmingLeave(true)}>
-        Not you? Leave this room
-      </button>
+      {me.leaveLocked ? <p className="notice">Leaving is locked. Ask your host if you need to leave.</p> : (
+        <button className="btn btn-ghost leave" onClick={() => setConfirmingLeave(true)}>Leave this room</button>
+      )}
 
       <ConfirmDialog
-        open={confirmingLeave}
+        open={confirmingLeave && !me.leaveLocked}
         title="Leave this room?"
         confirmLabel="Leave room"
         busyLabel="Leaving…"

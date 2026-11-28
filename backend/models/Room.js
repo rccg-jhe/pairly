@@ -25,6 +25,19 @@ const roomSchema = new mongoose.Schema(
       default: '',
     },
 
+    ownerKey: { type: String, default: 'local:admin', index: true, immutable: true },
+    ownerLabel: { type: String, default: '' },
+    leaveLocked: { type: Boolean, default: false },
+    membershipVersion: { type: Number, default: 0 },
+    fieldsRevision: { type: Number, default: 0 },
+    fields: [{
+      _id: false,
+      id: { type: String, required: true },
+      label: { type: String, required: true },
+      required: Boolean,
+      active: Boolean,
+    }],
+
     // Where the room is in its life cycle.
     // "open"  = people can join, no shuffle yet
     // "drawn" = the presenter has clicked Shuffle and assignments exist
