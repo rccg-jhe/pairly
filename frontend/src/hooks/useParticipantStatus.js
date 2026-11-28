@@ -66,6 +66,7 @@ export function useParticipantStatus(token) {
     })
 
     socket.on('room:leave-lock', refresh)
+    socket.on('room:fields', refresh)
     socket.on('disconnect', () => setConnected(false))
 
     socket.on('connect_error', (err) => {

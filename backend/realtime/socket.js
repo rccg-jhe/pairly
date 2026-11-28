@@ -133,7 +133,7 @@ export function emitLeaveLock(roomId, locked) {
 }
 
 export function emitFieldsChanged(roomId) {
-  io?.to(presenterChannel(roomId.toString())).emit('room:fields');
+  io?.to([presenterChannel(roomId.toString()), participantsChannel(roomId.toString())]).emit('room:fields');
 }
 
 export function emitRoomDeleted(roomId) {

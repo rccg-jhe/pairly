@@ -458,6 +458,23 @@ a {
   color: var(--primary);
 }
 
+.match-details {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  text-align: center;
+}
+
+.match-details dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.match-details dd {
+  margin: 0;
+  font-weight: 700;
+}
+
 .waiting {
   font-size: 1.2rem;
   font-weight: 600;

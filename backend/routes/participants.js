@@ -3,6 +3,7 @@ import { Room } from '../models/Room.js';
 import { Participant } from '../models/Participant.js';
 import { requireParticipant } from '../middleware/auth.js';
 import { removeParticipant } from '../services/participants.js';
+import { sharedAnswers } from '../services/roomFields.js';
 
 // Mounted at /api/participants in app.js.
 const router = Router();
@@ -21,12 +22,16 @@ router.get('/me', requireParticipant, async (req, res) => {
 
   if (!room) return res.status(401).json({ error: 'This room has closed.' });
 
-  // Look up ONLY the PIN of the person assigned to me.
-  // .select('pin') means the name never even leaves the database.
+  // Look up the matched person's PIN and only the profile answers the host
+  // explicitly enabled for sharing. Their name and private answers stay hidden.
   let assignedPin = null;
+  let assignedAnswers = [];
   if (me.assignedTo) {
-    const target = await Participant.findById(me.assignedTo).select('pin');
-    assignedPin = target ? target.pin : null;
+    const target = await Participant.findById(me.assignedTo).select('pin +answers');
+    if (target) {
+      assignedPin = target.pin;
+      if (room.status === 'drawn') assignedAnswers = sharedAnswers(target.answers, room.fields);
+    }
   }
 
   res.json({
@@ -38,6 +43,7 @@ router.get('/me', requireParticipant, async (req, res) => {
     roomStatus: room.status, // "open" or "drawn"
     assigned: assignedPin !== null,
     assignedPin,             // e.g. "4821", or null → "You have not been assigned yet"
+    assignedAnswers,
   });
 });
 
