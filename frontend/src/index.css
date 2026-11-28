@@ -52,6 +52,7 @@ a {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  isolation: isolate;
 }
 
 .app-header,
@@ -700,11 +701,11 @@ a {
    JavaScript (BackgroundShapes.jsx), because the rules ("never two heading
    the same way", "don't bunch up") need the shapes to know about each other,
    which a CSS animation can't do. CSS only draws them. They're soft pastel
-   colours and sit BEHIND the page (z-index 0), so text on top stays readable. */
+   colours and sit behind the content in the app's own stacking context. */
 .bg-shapes {
   position: fixed;
   inset: 0;
-  z-index: 0;
+  z-index: -1;
   overflow: hidden;
   pointer-events: none; /* clicks go straight through to the page */
 }
@@ -713,7 +714,6 @@ a {
 .app-main,
 .app-footer {
   position: relative;
-  z-index: 1;
 }
 
 .shape {
@@ -1116,6 +1116,18 @@ a {
   width: auto;
 }
 
+.pins-export {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.pins-export legend { padding: 0 4px; font-weight: 600; }
+.pins-export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pins-export-actions label { display: inline-flex; align-items: center; gap: 6px; }
+
 .pins-table-wrap {
   overflow-x: auto; /* a narrow phone scrolls the table, not the page */
   background: var(--surface);
@@ -1169,3 +1181,28 @@ a {
 
 .pins-badge-ok   { background: color-mix(in srgb, var(--ok) 16%, transparent);   color: var(--ok); }
 .pins-badge-wait { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+
+.room-fields { min-inline-size: 0; margin: 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; text-align: left; }
+.room-fields legend { padding: 0 5px; font-weight: 700; }
+.room-fields > .field-hint { margin: 0 0 12px; }
+.question-row { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--border); }
+.question-options { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.question-options label { display: inline-flex; align-items: center; gap: 5px; font-size: .92rem; }
+.question-options input { accent-color: var(--primary); }
+.question-settings { display: grid; gap: 10px; width: min(100%, 32rem); }
+.room-admin { flex-wrap: wrap; align-items: center; }
+.lock-state { color: var(--muted); font-size: .9rem; }
+.sso-entry { display: grid; justify-items: center; gap: 4px; margin: 1.3rem auto; }
+.sso-entry p { margin: 0; }
+.admin-signin { font-size: 1.1rem; margin: 1.5rem 0 0; }
+.host-menu { position: relative; z-index: 10; margin-inline-start: auto; }
+.host-menu summary { list-style: none; cursor: pointer; }
+.host-menu summary::-webkit-details-marker { display: none; }
+.host-menu-panel { position: absolute; right: 0; top: calc(100% + 6px); display: grid; min-width: 214px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+.host-menu-panel a, .host-menu-panel button { border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; text-decoration: none; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+.host-menu-panel a:focus-visible, .host-menu-panel a:hover, .host-menu-panel button:focus-visible, .host-menu-panel button:hover { background: #f1edff; }
+.menu-account { padding: 6px 10px 9px; margin-bottom: 4px; border-bottom: 1px solid var(--border); color: var(--muted); overflow-wrap: anywhere; }
+.display-mode .app-main { max-width: 1680px; }
+.display-toolbar { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; }
+.display-mode .cloud { min-height: clamp(340px, 53vh, 760px); }
+.pins-table td { overflow-wrap: anywhere; }

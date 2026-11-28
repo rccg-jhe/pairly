@@ -10,6 +10,8 @@ const participantSchema = new mongoose.Schema(
       required: true,
     },
 
+    answers: { type: Map, of: String, select: false },
+
     // The name shown on the presenter's screen.
     name: {
       type: String,

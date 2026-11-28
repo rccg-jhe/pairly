@@ -1,6 +1,7 @@
 // Real-time layer: pushes updates to browsers the moment something happens,
 // instead of browsers asking "anything new?" over and over.
 import { Server } from 'socket.io';
+import { roomScope } from '../services/roomAccess.js';
 import { Room } from '../models/Room.js';
 import { Participant } from '../models/Participant.js';
 import { findSession, SESSION_COOKIE } from '../services/presenterAuth.js';
@@ -47,12 +48,12 @@ export function initSocket(httpServer) {
         if (typeof roomCode !== 'string') {
           return next(new Error('unauthorized'));
         }
-        const room = await Room.findOne({ code: roomCode.toUpperCase() });
+        const room = await Room.findOne({ code: roomCode.toUpperCase(), ...roomScope(session) });
         if (!room) {
           return next(new Error('unauthorized'));
         }
         // socket.data is a place to remember things about this connection.
-        socket.data = { role, roomId: room._id.toString(), sessionId: session._id.toString() };
+        socket.data = { role, roomId: room._id.toString(), sessionId: session._id.toString(), expiresAt: session.expiresAt.getTime() };
       } else if (role === 'participant') {
         if (typeof token !== 'string') {
           return next(new Error('unauthorized'));
@@ -85,6 +86,8 @@ export function initSocket(httpServer) {
     if (role === 'presenter') {
       // The session channel lets "Log out" hang up this screen's live link too.
       socket.join([presenterChannel(roomId), sessionChannel(sessionId)]);
+      const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, socket.data.expiresAt - Date.now()));
+      socket.once('disconnect', () => clearTimeout(expiry));
     } else {
       socket.join([participantsChannel(roomId), personalChannel(participantId)]);
     }
@@ -119,11 +122,20 @@ export function emitRoomDrawn(roomId, assignedCount) {
 // everyone to see) and how long the storm lasts. No ids, no PINs, no pairs,
 // and at this moment no pairs even exist yet.
 export function emitRoomShuffling(roomId, names, durationMs) {
-  io?.to(participantsChannel(roomId.toString())).emit('room:shuffling', { names, durationMs });
+  io?.to([presenterChannel(roomId.toString()), participantsChannel(roomId.toString())]).emit('room:shuffling', { names, durationMs });
 }
 
 // The presenter deleted the room → tell every screen, then hang up on them.
 // Order matters: send the message FIRST, then disconnect, or nobody hears it.
+export function emitLeaveLock(roomId, locked) {
+  const id = roomId.toString();
+  io?.to([presenterChannel(id), participantsChannel(id)]).emit('room:leave-lock', { locked });
+}
+
+export function emitFieldsChanged(roomId) {
+  io?.to(presenterChannel(roomId.toString())).emit('room:fields');
+}
+
 export function emitRoomDeleted(roomId) {
   const id = roomId.toString();
   for (const channel of [presenterChannel(id), participantsChannel(id)]) {

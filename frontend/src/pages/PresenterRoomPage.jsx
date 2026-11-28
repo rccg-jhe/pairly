@@ -6,6 +6,8 @@ import { buildStormLayout } from '../stormLayout.js'
 import NameStorm from '../components/NameStorm.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import WordCloud from '../components/WordCloud.jsx'
+import { RoomQuestionSettings } from '../components/RoomFields.jsx'
+import PresentationControls from '../components/PresentationControls.jsx'
 import JoinQrCode from '../components/JoinQrCode.jsx'
 
 // How long the storm spins BEFORE the real assignment, and how long
@@ -21,12 +23,13 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
 // /present/:code → the big screen: join code, live names, Shuffle button.
-export default function PresenterRoomPage() {
+export default function PresenterRoomPage({ presentation = false }) {
   const code = useParams().code.toUpperCase()
   const navigate = useNavigate()
 
   // Only reached when logged in (see RequireLogin in App.jsx).
-  const { room, error, connected, refresh, forget } = usePresenterRoom(code)
+  const { room, error, connected, refresh, forget, remoteStorm } = usePresenterRoom(code, presentation)
+  const [savingLock, setSavingLock] = useState(false)
 
   const [shuffling, setShuffling] = useState(false)
   const [shuffleError, setShuffleError] = useState(null)
@@ -70,6 +73,16 @@ export default function PresenterRoomPage() {
   const assignedCount = room.participants.filter((p) => p.assigned).length
   const notAssignedCount = room.participantCount - assignedCount
   const canShuffle = room.participantCount >= 2 && !shuffling
+
+  async function toggleLock() {
+    setSavingLock(true)
+    setShuffleError(null)
+    try {
+      await apiFetch(`/rooms/${room.code}/leave-lock`, { method: 'PUT', body: { locked: !room.leaveLocked } })
+      await refresh()
+    } catch (err) { setShuffleError(err.message) }
+    finally { setSavingLock(false) }
+  }
 
   function closeConfirm() {
     setConfirm(null)
@@ -232,12 +245,14 @@ export default function PresenterRoomPage() {
       ),
     },
   }
+  const visibleStorm = storm || (presentation ? remoteStorm : null)
   const dialog = confirm ? dialogs[confirm.kind] : null
 
   return (
     <div className="presenter">
       {/* The storm sits on top of everything while it's running */}
-      {storm && <NameStorm names={storm.names} phase={storm.phase} doneText={storm.doneText} />}
+      {presentation && <PresentationControls code={code} />}
+      {visibleStorm && <NameStorm names={visibleStorm.names} phase={visibleStorm.phase} doneText={visibleStorm.doneText} />}
 
       {/* ── The join code, huge, for the back of the room ── */}
       <section className="join-panel">
@@ -276,7 +291,7 @@ export default function PresenterRoomPage() {
           participants={room.participants}
           isDrawn={isDrawn}
           disabled={shuffling}
-          onRemove={(person) => setConfirm({ kind: 'remove', person })}
+          onRemove={presentation ? undefined : (person) => setConfirm({ kind: 'remove', person })}
         >
           {room.participants.length === 0 && <p className="cloud-empty muted">Waiting for people to join…</p>}
           <button className="btn btn-primary btn-lg cloud-shuffle" onClick={handleShuffleClick} disabled={!canShuffle}>
@@ -286,7 +301,7 @@ export default function PresenterRoomPage() {
         </WordCloud>
 
         <div className="actions">
-          {room.participantCount > 0 && (
+          {!presentation && room.participantCount > 0 && (
             <p className="muted cloud-tip">Tip: click a name to remove that person.</p>
           )}
           {isDrawn && notAssignedCount > 0 && room.participantCount >= 2 && (
@@ -302,7 +317,11 @@ export default function PresenterRoomPage() {
       </section>
 
       {/* ── Room admin: kept apart from Shuffle, so it can't be clicked by mistake ── */}
-      <div className="room-admin">
+      {!presentation && <div className="room-admin">
+        {isDrawn && <button type="button" className="btn btn-ghost" disabled={savingLock}
+          onClick={toggleLock}>{room.leaveLocked ? 'Unlock participant leaving' : 'Lock participant leaving'}</button>}
+        {room.leaveLocked && <span className="lock-state" role="status">Participant leaving is locked</span>}
+        <RoomQuestionSettings room={room} refresh={refresh} />
         {/* Opens in a new tab, so the host can look at it on their own screen
             while the projector keeps showing the big screen. */}
         <a
@@ -311,7 +330,7 @@ export default function PresenterRoomPage() {
           target="_blank"
           rel="noopener noreferrer"
         >
-          🔒 PIN list (private)
+          Private participant table
         </a>
         <button
           className="btn btn-danger-ghost"
@@ -320,7 +339,7 @@ export default function PresenterRoomPage() {
         >
           Delete room
         </button>
-      </div>
+      </div>}
 
       <ConfirmDialog
         open={Boolean(dialog)}

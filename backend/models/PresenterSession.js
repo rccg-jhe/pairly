@@ -11,6 +11,8 @@ const presenterSessionSchema = new mongoose.Schema(
     tokenHash: { type: String, required: true, unique: true },
 
     username: { type: String, required: true },
+    provider: { type: String, enum: ['local', 'entra'], default: 'local' },
+    hostKey: { type: String, default: 'local:admin' },
 
     // A fingerprint of the password that was in use at login. If the password
     // is changed (npm run set-password), it no longer matches, so every old

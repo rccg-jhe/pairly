@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { useAuth } from '../auth/AuthContext.js'
 
-// The presenter's login form. There's no "sign up": the one account is set
-// on the server with `npm run set-password`.
+// New hosts register on their first successful single-tenant Microsoft sign-in.
 // Shown by <RequireLogin> in place of any presenter page.
 export default function LoginPage() {
-  const { login, expired } = useAuth()
+  const { login, expired, entraEnabled } = useAuth()
+  const { pathname, search } = useLocation()
+  const ssoError = new URLSearchParams(search).get('ssoError')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -37,8 +38,15 @@ export default function LoginPage() {
         </p>
       )}
 
-      <h1>Presenter login</h1>
-      <p className="lead">Only the host can open the presenter screens.</p>
+      <h1>Host sign-in</h1>
+      {ssoError && <p role="alert" className="error">{ssoError === 'expired' ? 'Your sign-in expired. Please start again.' :
+        ssoError === 'unavailable' ? 'Microsoft sign-in is unavailable. Please contact your administrator.' :
+        'Sign-in could not be completed. Choose an account from the permitted organisation and try again.'}</p>}
+      {entraEnabled && <div className="sso-entry">
+        <a className="btn btn-primary btn-lg" href={`/api/auth/entra/start?returnTo=${encodeURIComponent(pathname)}`}>Continue with Microsoft</a>
+        <p className="field-hint">Your first sign-in creates your host workspace.</p>
+      </div>}
+      <h2 className="admin-signin">Master admin sign-in</h2>
 
       <form className="form" onSubmit={handleSubmit} noValidate>
         <label className="field">
@@ -51,7 +59,7 @@ export default function LoginPage() {
             autoComplete="username"
             autoCapitalize="none"
             spellCheck="false"
-            autoFocus
+            autoFocus={!entraEnabled}
             required
           />
         </label>

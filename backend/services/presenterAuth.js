@@ -1,6 +1,6 @@
 // Presenter login: checking the password, and the sessions that follow.
 //
-// There is no sign-up. The ONE presenter account is set in backend/.env:
+// The local master administrator is configured in backend/.env:
 //   PRESENTER_USERNAME=…
 //   PRESENTER_PASSWORD_HASH=scrypt:…   ← made by `npm run set-password`
 //
@@ -10,6 +10,7 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { PresenterSession } from '../models/PresenterSession.js';
+import { entraSettings } from '../config/entra.js';
 import { generateToken } from '../utils/generate.js';
 
 // scrypt is a password hash that is deliberately SLOW (tens of milliseconds).
@@ -61,13 +62,15 @@ export async function checkCredentials(username, password) {
 const credentialsVersion = () => sha256Hex(process.env.PRESENTER_PASSWORD_HASH ?? '').slice(0, 16);
 
 // After a successful login: make a session and return its secret token.
-export async function createSession(username) {
+export async function createSession(username, identity = {}) {
   const token = generateToken();
   const expiresAt = new Date(Date.now() + SESSION_HOURS * 60 * 60 * 1000);
   await PresenterSession.create({
     tokenHash: sha256Hex(token),
     username,
-    credentialsVersion: credentialsVersion(),
+    provider: identity.provider ?? 'local',
+    hostKey: identity.hostKey ?? 'local:admin',
+    credentialsVersion: identity.version ?? credentialsVersion(),
     expiresAt,
   });
   return { token, expiresAt };
@@ -76,12 +79,16 @@ export async function createSession(username) {
 // Token (from the cookie) → the session, or null if it's missing, unknown,
 // expired, or from before a password change.
 export async function findSession(token) {
-  if (typeof token !== 'string' || !token || !isLoginConfigured()) return null;
-  return PresenterSession.findOne({
-    tokenHash: sha256Hex(token),
-    credentialsVersion: credentialsVersion(),
-    expiresAt: { $gt: new Date() },
-  });
+  if (typeof token !== 'string' || !token) return null;
+  const session = await PresenterSession.findOne({ tokenHash: sha256Hex(token), expiresAt: { $gt: new Date() } });
+  if (!session) return null;
+  if (session.provider === 'entra') {
+    const settings = entraSettings();
+    return settings && session.credentialsVersion === `${settings.tenantId}:${settings.clientId}` &&
+      session.hostKey.startsWith(`entra:${settings.tenantId}:`) ? session : null;
+  }
+  return session.provider === 'local' && isLoginConfigured() &&
+    session.credentialsVersion === credentialsVersion() ? session : null;
 }
 
 export async function deleteSession(token) {

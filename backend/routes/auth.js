@@ -1,5 +1,6 @@
-// Presenter login. There is deliberately NO sign-up route: the only account
-// is the one in backend/.env (see services/presenterAuth.js).
+// Local master admin login and session management. Tenant hosts sign in via the Entra router.
+import { entraSettings } from '../config/entra.js';
+import entraRouter from './entra.js';
 import { Router } from 'express';
 import {
   isLoginConfigured,
@@ -14,6 +15,8 @@ import { readCookie } from '../utils/cookies.js';
 import { disconnectPresenterSession } from '../realtime/socket.js';
 
 const router = Router();
+router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+router.use('/entra', entraRouter);
 
 // ── Slowing down password guessing ──
 // Each device (IP address) gets MAX_FAILURES wrong tries per LOCK_MINUTES.
@@ -82,7 +85,7 @@ router.post('/login', async (req, res) => {
   const { token, expiresAt } = await createSession(process.env.PRESENTER_USERNAME);
   res.cookie(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
   // The token goes ONLY in the cookie, never in the JSON, so page scripts never see it.
-  res.json({ loggedIn: true, username: process.env.PRESENTER_USERNAME });
+  res.json({ loggedIn: true, username: process.env.PRESENTER_USERNAME, workspace: 'local:admin', role: 'admin' });
 });
 
 // ─────────────────────────────────────────────────────────────
@@ -91,7 +94,8 @@ router.post('/login', async (req, res) => {
 // ─────────────────────────────────────────────────────────────
 router.get('/me', async (req, res) => {
   const session = await getPresenterSession(req);
-  res.json(session ? { loggedIn: true, username: session.username } : { loggedIn: false });
+  const signedIn = session ? { loggedIn: true, username: session.username, workspace: session.hostKey, role: session.provider === 'local' ? 'admin' : 'host' } : { loggedIn: false };
+  res.json({ ...signedIn, entraEnabled: Boolean(entraSettings()) });
 });
 
 // ─────────────────────────────────────────────────────────────

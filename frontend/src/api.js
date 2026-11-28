@@ -20,7 +20,7 @@ export function notifyLoginRequired() {
   loginRequiredHandler?.()
 }
 
-export async function apiFetch(path, { method = 'GET', token, body } = {}) {
+export async function apiFetch(path, { method = 'GET', token, body, downloadType } = {}) {
   // "/api/..." is a RELATIVE URL: it goes to the same server that served the
   // page (Vite on 5173), and Vite's proxy forwards it to Express on 3000.
   let res
@@ -41,8 +41,13 @@ export async function apiFetch(path, { method = 'GET', token, body } = {}) {
     throw new Error("Can't reach the server. Check your connection and try again.")
   }
 
-  // Our backend always answers with JSON, but if the server is down the
-  // proxy may send back something else. Fall back to an empty object.
+  if (res.ok && downloadType) {
+    if (res.headers.get('Content-Type')?.split(';')[0] !== downloadType) {
+      throw new Error('The download is unavailable. Refresh the page and try again.')
+    }
+    return res.blob()
+  }
+  // API errors are JSON. A proxy may return HTML when the server is down.
   const data = await res.json().catch(() => ({}))
 
   // fetch() does NOT throw on 400/404/500. It only throws if the network fails.

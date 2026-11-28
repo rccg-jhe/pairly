@@ -74,10 +74,10 @@ export default function WordCloud({ participants, isDrawn, disabled, onRemove, c
                 className={`cloud-word cloud-color-${spot.color}${
                   isDrawn && !p.assigned ? ' cloud-word-waiting' : ''
                 }`}
-                onClick={() => onRemove(p)}
-                disabled={disabled}
-                title={`Remove ${p.name}`}
-                aria-label={`${p.name}${isDrawn ? (p.assigned ? ', assigned' : ', not assigned') : ''}. Remove`}
+                onClick={onRemove ? () => onRemove(p) : undefined}
+                disabled={disabled || !onRemove}
+                title={onRemove ? `Remove ${p.name}` : undefined}
+                aria-label={`${p.name}${isDrawn ? (p.assigned ? ', assigned' : ', not assigned') : ''}${onRemove ? '. Remove' : ''}`}
               >
                 {p.name}
               </button>
