@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normaliseFields, joinFields, validateAnswers } from '../services/roomFields.js';
+import { normaliseFields, joinFields, sharedAnswers, validateAnswers } from '../services/roomFields.js';
 import { roomScope } from '../services/roomAccess.js';
 
 const gender = { id: 'gender', label: 'Gender', required: false, active: true };
@@ -16,6 +16,29 @@ test('an optional Gender question accepts a blank answer alongside required cust
   assert.throws(() => validateAnswers({}, fields), /Please answer Team/);
   assert.deepEqual(validateAnswers({ [team.id]: '  Sound   desk  ' }, fields), { [team.id]: 'Sound desk' });
   assert.deepEqual(validateAnswers({ gender: '', [team.id]: 'A' }, fields), { [team.id]: 'A' });
+});
+
+test('only host-enabled answers are shared with a matched participant', () => {
+  const fields = normaliseFields([
+    { ...gender, shareWithMatch: true },
+    team,
+    { id: 'f_abcdef0123456789', label: 'Dietary needs', required: false, active: true, shareWithMatch: true },
+  ]);
+  const answers = new Map([
+    ['gender', 'Female'],
+    [team.id, 'Blue'],
+    ['f_abcdef0123456789', 'Vegetarian'],
+  ]);
+  assert.deepEqual(sharedAnswers(answers, fields), [
+    { id: 'gender', label: 'Gender', value: 'Female' },
+    { id: 'f_abcdef0123456789', label: 'Dietary needs', value: 'Vegetarian' },
+  ]);
+});
+
+test('answers are private by default and sharing configuration must be boolean', () => {
+  assert.equal(normaliseFields([gender])[0].shareWithMatch, false);
+  assert.throws(() => normaliseFields([{ ...gender, shareWithMatch: 'yes' }]));
+  assert.deepEqual(sharedAnswers({ gender: 'Female' }, normaliseFields([gender])), []);
 });
 
 test('Gender offers and accepts only Male and Female, and requires a selection when enabled as required', () => {

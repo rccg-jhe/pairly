@@ -190,6 +190,16 @@ export default function ResultPage() {
             {revealed ? (
               <>
                 <p className="pin pin-target">{me.assignedPin}</p>
+                {me.assignedAnswers?.length > 0 && (
+                  <dl className="match-details">
+                    {me.assignedAnswers.map(({ id, label, value }) => (
+                      <div key={id}>
+                        <dt>{label}</dt>
+                        <dd>{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
                 <button
                   className="btn btn-ghost btn-sm save-pin"
                   type="button"

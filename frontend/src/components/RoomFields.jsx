@@ -16,7 +16,7 @@ export function FieldEditor({ fields, onChange, existing = [] }) {
   return (
     <fieldset className="room-fields">
       <legend>Participant questions</legend>
-      <p className="field-hint">Answers appear in your private participant table.</p>
+      <p className="field-hint">Answers appear in your private participant table. Choose what matched participants may see.</p>
       {fields.map((field) => (
         <div className="question-row" key={field.id}>
           {field.id === 'gender' ? <strong>Gender</strong> : (
@@ -31,6 +31,8 @@ export function FieldEditor({ fields, onChange, existing = [] }) {
               onChange={(e) => update(field.id, { active: e.target.checked })} /> Ask at join</label>}
             <label><input type="checkbox" checked={field.required} disabled={!field.active}
               onChange={(e) => update(field.id, { required: e.target.checked })} /> Required</label>
+            <label><input type="checkbox" checked={field.shareWithMatch === true}
+              onChange={(e) => update(field.id, { shareWithMatch: e.target.checked })} /> Share with matched participant</label>
             {!existing.includes(field.id) && <button type="button" className="btn btn-ghost btn-sm"
               onClick={() => onChange(fields.filter((f) => f.id !== field.id))}>Remove question</button>}
           </div>

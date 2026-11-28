@@ -36,6 +36,7 @@ const roomSchema = new mongoose.Schema(
       label: { type: String, required: true },
       required: Boolean,
       active: Boolean,
+      shareWithMatch: { type: Boolean, default: false },
     }],
 
     // Where the room is in its life cycle.

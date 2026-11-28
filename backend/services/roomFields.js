@@ -10,7 +10,8 @@ export function normaliseFields(input, previous = []) {
   const labels = new Set();
   const fields = input.map((field) => {
     if (!field || typeof field.id !== 'string' || !fieldId.test(field.id) || seen.has(field.id) ||
-        typeof field.required !== 'boolean' || typeof field.active !== 'boolean') {
+        typeof field.required !== 'boolean' || typeof field.active !== 'boolean' ||
+        (field.shareWithMatch !== undefined && typeof field.shareWithMatch !== 'boolean')) {
       throw badRequest('Invalid participant question.');
     }
     const label = field.id === 'gender' ? 'Gender' : cleanText(field.label);
@@ -19,12 +20,25 @@ export function normaliseFields(input, previous = []) {
     if (labels.has(labelKey)) throw badRequest('Give each question a different label.');
     seen.add(field.id);
     labels.add(labelKey);
-    return { id: field.id, label, required: field.required, active: field.active };
+    return {
+      id: field.id,
+      label,
+      required: field.required,
+      active: field.active,
+      shareWithMatch: field.shareWithMatch === true,
+    };
   });
   if (previous.some((field) => !seen.has(field.id))) {
     throw badRequest('Turn off an existing question to keep its previous answers.');
   }
   return fields;
+}
+
+export function sharedAnswers(answers, fields) {
+  const values = answers instanceof Map ? Object.fromEntries(answers) : answers ?? {};
+  return fields
+    .filter((field) => field.shareWithMatch === true && typeof values[field.id] === 'string' && values[field.id])
+    .map(({ id, label }) => ({ id, label, value: values[id] }));
 }
 
 export function joinFields(fields) {
