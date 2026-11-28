@@ -3,6 +3,7 @@ import { Room } from '../models/Room.js';
 import { Participant } from '../models/Participant.js';
 import { requireParticipant } from '../middleware/auth.js';
 import { removeParticipant } from '../services/participants.js';
+import { findMatchedParticipant } from '../services/matchedParticipant.js';
 import { sharedAnswers } from '../services/roomFields.js';
 
 // Mounted at /api/participants in app.js.
@@ -27,7 +28,7 @@ router.get('/me', requireParticipant, async (req, res) => {
   let assignedPin = null;
   let assignedAnswers = [];
   if (me.assignedTo) {
-    const target = await Participant.findById(me.assignedTo).select('pin +answers');
+    const target = await findMatchedParticipant(me.assignedTo);
     if (target) {
       assignedPin = target.pin;
       if (room.status === 'drawn') assignedAnswers = sharedAnswers(target.answers, room.fields);
